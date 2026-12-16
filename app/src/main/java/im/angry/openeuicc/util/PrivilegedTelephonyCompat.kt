@@ -45,6 +45,9 @@ class RealUiccCardInfoCompat(val inner: UiccCardInfo) : UiccCardInfoCompat {
 
     val cardId: Int
         get() = inner.cardId
+
+    val eid: String?
+        get() = inner.eid
 }
 
 class RealUiccPortInfoCompat(
