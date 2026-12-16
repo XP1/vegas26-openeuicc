@@ -13,17 +13,29 @@ class PrivilegedEuiccChannelManager(appContainer: AppContainer, context: Context
     // due to a (potentially) forced restart
     // This should be called every time the application is restarted
     fun closeAllStaleChannels() {
+        val isMtkUiccClf = runCatching {
+            Class.forName("android.os.SystemProperties")
+                .getMethod("get", String::class.java, String::class.java)
+                .invoke(null, "ro.vendor.mtk_uicc_clf", "") == "1"
+        }.getOrDefault(false)
+        val useEcm = isMtkUiccClf && EuiccCardManagerLpa.isAvailable(context)
+
         for (card in tm.uiccCardsInfoCompat) {
-            // As a further option, support of logical channels is expanded up to 19 supplementary logical channels as defined by the latest version of [ISO 7816-4].
-            //
-            // from <https://globalplatform.org/wp-content/uploads/2018/05/GPC_CardSpecification_v2.3.1_PublicRelease_CC.pdf#page=34>
-            // from <https://globalplatform.org/wp-content/uploads/2018/05/GPC_CardSpecification_v2.3.1_PublicRelease_CC.pdf#page=147>
-            // from <https://github.com/seek-for-android/pool/blob/01627dfb/src/smartcard-api/src/org/simalliance/openmobileapi/service/Channel.java#L156-L183>
-            for (channel in 0 until 20) {
+            // Skip internal eUICCs managed by EuiccCardController (isEs10=true) on MediaTek MIPC
+            if (useEcm && card.isEuicc && !card.isRemovable) {
+                continue
+            }
+            // Start at logical channel 1; channel 0 is the basic channel and cannot be closed.
+            var consecutiveFailures = 0
+            for (channel in 1 until 20) {
                 try {
                     tm.iccCloseLogicalChannelBySlot(card.physicalSlotIndex, channel)
+                    consecutiveFailures = 0
                 } catch (_: Exception) {
-                    // We do not care
+                    consecutiveFailures++
+                    if (consecutiveFailures >= 4) {
+                        break
+                    }
                 }
             }
         }
