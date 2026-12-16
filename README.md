@@ -1,3 +1,21 @@
+# vegas26-openeuicc
+
+## Changes vs. upstream ([PeterCxy/OpenEUICC](https://gitea.angry.im/PeterCxy/OpenEUICC))
+
+This fork includes three additions for MediaTek MIPC (`MT6835` / `vegas26`) compatibility on unmodified AOSP / LineageOS GSIs:
+
+1. **`EuiccCardManager` LPA backend (`isEs10=true`)**:
+   - Added `EuiccCardManagerLpa.kt`, `EuiccCardManagerChannel.kt`, and `eid` in `PrivilegedTelephonyCompat.kt`, and integrated them in `PrivilegedEuiccChannelFactory.kt` when `ro.vendor.mtk_uicc_clf == "1"` (with fallback if the `TelephonyManager` channel is invalid).
+   - Routes ES10x operations through AOSP's `EuiccCardController` (`isEs10=true`), avoiding MediaTek MIPC `6881` / `6200` / `6A81` ISD-R channel rejections caused by `TelephonyManager` passing `isEs10=false`.
+
+2. **Stale channel recovery guard**:
+   - Updated `PrivilegedEuiccChannelManager.kt` to start cleanup at logical channel `1` (never closing basic channel `0`), skip internal eUICCs managed by `EuiccCardController` on MediaTek MIPC, and stop early after consecutive failures.
+
+3. **MEP port-switching support**:
+   - Updated `updateSimSlotMapping` in `PrivilegedTelephonyUtils.kt` to reject duplicate `(physicalSlotIndex, portIndex)` targets and refresh cached eUICC profiles for internal eUICC ports after switching.
+
+---
+
 <img src="https://gitea.angry.im/PeterCxy/OpenEUICC/media/branch/master/art/OpenEUICCBG.svg" width="512" height="300">
 
 A fully free and open-source Local Profile Assistant implementation for Android devices.
