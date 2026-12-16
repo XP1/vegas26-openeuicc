@@ -38,6 +38,12 @@ suspend fun TelephonyManager.updateSimSlotMapping(
     newMapping: Collection<UiccSlotMapping>,
     currentMapping: Collection<UiccSlotMapping> = simSlotMapping
 ) {
+    // Reject duplicate (physicalSlotIndex, portIndex) assignments in MEP configurations
+    val uniquePortTargets = newMapping.map { it.physicalSlotIndex to it.portIndex }.toSet()
+    require(uniquePortTargets.size == newMapping.size) {
+        "Duplicate (physicalSlotIndex, portIndex) in new slot mapping: $newMapping"
+    }
+
     val unmapped = currentMapping.filterNot { mapping ->
         // If the same physical slot + port pair is not found in the new mapping, it is unmapped
         newMapping.any {
@@ -66,6 +72,14 @@ suspend fun TelephonyManager.updateSimSlotMapping(
 
     try {
         simSlotMapping = newMapping
+        // Refresh cached eUICC info for all internal eUICC ports after MEP port switching
+        euiccManager.flowInternalEuiccPorts().collect { (slotId, portId) ->
+            euiccManager.withEuiccChannel(slotId, portId, seId) { channel ->
+                if (!channel.port.card.isRemovable) {
+                    euiccManager.notifyEuiccProfilesChanged(channel.logicalSlotId)
+                }
+            }
+        }
     } catch (e: Exception) {
         e.printStackTrace()
         undo.forEach { it() } // Undo what we just did
