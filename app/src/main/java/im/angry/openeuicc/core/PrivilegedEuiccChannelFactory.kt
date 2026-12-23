@@ -18,7 +18,13 @@ class PrivilegedEuiccChannelFactory(context: Context) : DefaultEuiccChannelFacto
         seId: EuiccChannel.SecureElementId,
     ): EuiccChannel? {
         val port = port as RealUiccPortInfoCompat
-        if (port.card.isRemovable) {
+        val isMtkUiccClf = runCatching {
+            Class.forName("android.os.SystemProperties")
+                .getMethod("get", String::class.java, String::class.java)
+                .invoke(null, "ro.vendor.mtk_uicc_clf", "") == "1"
+        }.getOrDefault(false)
+
+        if (port.card.isRemovable && !(port.card.isEuicc && isMtkUiccClf)) {
             // Attempt unprivileged (OMAPI) before TelephonyManager
             // but still try TelephonyManager in case OMAPI is broken
             super.tryOpenEuiccChannel(port, isdrAid, seId)?.let { return it }
@@ -26,15 +32,8 @@ class PrivilegedEuiccChannelFactory(context: Context) : DefaultEuiccChannelFacto
 
         if (port.card.isEuicc || preferenceRepository.removableTelephonyManagerFlow.first()) {
             val cardEid = port.card.eid?.takeIf { it.isNotBlank() }
-            val isMtkUiccClf = runCatching {
-                Class.forName("android.os.SystemProperties")
-                    .getMethod("get", String::class.java, String::class.java)
-                    .invoke(null, "ro.vendor.mtk_uicc_clf", "") == "1"
-            }.getOrDefault(false)
-
-            if (port.card.isEuicc && !port.card.isRemovable && isMtkUiccClf &&
-                cardEid != null && EuiccCardManagerLpa.isAvailable(context)
-            ) {
+            val ecmAvailable = EuiccCardManagerLpa.isAvailable(context)
+            if (port.card.isEuicc && isMtkUiccClf && cardEid != null && ecmAvailable) {
                 Log.i(
                     DefaultEuiccChannelManager.TAG,
                     "Using EuiccCardManager (isEs10=true) for slot ${port.card.physicalSlotIndex} port ${port.portIndex}"
@@ -75,7 +74,7 @@ class PrivilegedEuiccChannelFactory(context: Context) : DefaultEuiccChannelFacto
                     return tmChannel
                 }
                 tmChannel.close()
-                if (port.card.isEuicc && cardEid != null && EuiccCardManagerLpa.isAvailable(context)) {
+                if (port.card.isEuicc && cardEid != null && ecmAvailable) {
                     Log.i(
                         DefaultEuiccChannelManager.TAG,
                         "TelephonyManager channel invalid; falling back to EuiccCardManager for slot ${port.card.physicalSlotIndex} port ${port.portIndex}"
@@ -103,3 +102,4 @@ class PrivilegedEuiccChannelFactory(context: Context) : DefaultEuiccChannelFacto
         return super.tryOpenEuiccChannel(port, isdrAid, seId)
     }
 }
+
